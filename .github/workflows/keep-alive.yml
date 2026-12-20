@@ -1,0 +1,20 @@
+name: Keep Render Alive
+
+on:
+  schedule:
+    # Ping every 10 minutes to prevent Render free tier from spinning down
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Ping health endpoint
+        run: |
+          STATUS=$(curl -sS -o /tmp/health.json -w "%{http_code}" --max-time 90 "https://web-search-agent-cwpw.onrender.com/api/health")
+          echo "HTTP status: $STATUS"
+          cat /tmp/health.json || true
+          echo ""
+          test "$STATUS" -ge 200 -a "$STATUS" -lt 300

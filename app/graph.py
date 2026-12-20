@@ -1,6 +1,7 @@
 import asyncio
 import json
 import logging
+import re
 from typing import TypedDict, Annotated, Literal, Any, List
 
 from langgraph.graph import StateGraph, START, END
@@ -75,6 +76,40 @@ async def llm_generate(api_key: str, system_prompt: str, user_prompt: str, max_r
                 raise
 
 
+def detect_query_language(query: str) -> str:
+    """
+    Lightweight, zero-memory language detector based on unicode character scripts.
+    Strictly preserves memory quotas (no ML models or external NLP libraries loaded into RAM).
+    Returns target language string, defaulting to English when ambiguous or undetected.
+    """
+    if not query or not query.strip():
+        return "English"
+
+    # Count unicode script characters
+    cyrillic = len(re.findall(r"[\u0400-\u04FF]", query))
+    latin = len(re.findall(r"[a-zA-Z]", query))
+    cjk = len(re.findall(r"[\u4E00-\u9FFF]", query))
+    japanese = len(re.findall(r"[\u3040-\u309F\u30A0-\u30FF]", query))
+    korean = len(re.findall(r"[\uAC00-\uD7AF]", query))
+    arabic = len(re.findall(r"[\u0600-\u06FF]", query))
+
+    if cyrillic > 0 and cyrillic >= latin:
+        return "Russian"
+    if cjk > 0 and cjk >= latin:
+        return "Chinese"
+    if japanese > 0:
+        return "Japanese"
+    if korean > 0:
+        return "Korean"
+    if arabic > 0:
+        return "Arabic"
+    if latin > 0:
+        return "the same language as the user query (strictly English if the query is in English, and fallback to English if ambiguous)"
+
+    # Fallback to English if symbols, numbers, or ambiguous
+    return "English"
+
+
 async def plan_node(state: AgentState) -> dict:
     step = state.get("step_count", 0) + 1
     logger.info("Planning search step %d for query: %s", step, state["original_query"])
@@ -86,8 +121,10 @@ async def plan_node(state: AgentState) -> dict:
         if state.get("answer"):
             context += f"\n\nIncomplete answer so far:\n{state['answer']}"
     
+    target_lang = detect_query_language(state["original_query"])
     system_prompt = (
         "You are a search planning agent. Break down the user question into 1-3 targeted web search queries.\n"
+        f"Generate search queries in the appropriate language matching the user question (target: {target_lang}).\n"
         "Return ONLY valid JSON without markdown wrapping.\n"
         'Format: {"sub_queries": ["query1", "query2"], "reasoning": "brief explanation"}'
     )
@@ -244,27 +281,42 @@ async def synthesize_node(state: AgentState) -> dict:
                 "content": item.get("snippet", "")
             })
 
+    target_language = detect_query_language(state["original_query"])
+
     sources = []
     for idx, page in enumerate(pages[:3], start=1):
         sources.append(
-            f"=== Источник {idx}: {page['title']} ===\n"
+            f"=== Source {idx}: {page['title']} ===\n"
             f"URL: {page['url']}\n"
-            f"Содержимое:\n{page['content']}\n"
+            f"Content:\n{page['content']}\n"
         )
 
     system_prompt = (
-        "Вы — интеллектуальный исследовательский ассистент, который формирует ответы СТРОГО на основе информации из предоставленных интернет-источников.\n"
-        "КАТЕГОРИЧЕСКИ ЗАПРЕЩЕНО отвечать исключительно из собственной памяти без опоры на предоставленные веб-страницы.\n"
-        "Проанализируйте информацию из первых 3 источников, сформируйте подробный, структурированный и точный ответ, обязательно указывая ссылки на использованные источники (в формате Markdown [Название](URL)).\n"
-        "Отвечайте на том же языке, на котором задан вопрос пользователя."
+        "You are an intelligent web research assistant that synthesizes accurate, factual answers "
+        "STRICTLY based on the provided internet sources.\n"
+        "MANDATORY LANGUAGE DIRECTIVE:\n"
+        "1. You MUST write your ENTIRE response in the EXACT same language as the user's query.\n"
+        "   - If the user's query is in Russian, respond entirely in Russian.\n"
+        "   - If the user's query is in English, respond entirely in English.\n"
+        "   - If the user's query is in any other language, respond in that language.\n"
+        "2. FALLBACK TO ENGLISH:\n"
+        "   - If the language of the user query cannot be identified with certainty, or is ambiguous or mixed, "
+        "you MUST ALWAYS respond in English.\n"
+        "3. GROUNDING & CITATION RULES:\n"
+        "   - Rely strictly on facts and details from the provided sources.\n"
+        "   - Always include Markdown links [Source Title](URL) for the sources cited.\n"
+        "   - Include a 'Sources' (or language equivalent) section at the end with direct links.\n"
+        "   - Never state that web search is unavailable."
     )
     user_prompt = (
-        f"Вопрос пользователя: {state['original_query']}\n\n"
-        f"Данные из проверенных интернет-источников (первые {len(sources)}):\n\n{''.join(sources)}\n\n"
-        "Требования к ответу:\n"
-        "1. Сформируйте исчерпывающий ответ, опираясь непосредственно на факты и сведения из этих веб-сайтов.\n"
-        "2. Обязательно укажите в тексте или блоке 'Источники' прямые ссылки на использованные сайты в формате Markdown [Название](URL).\n"
-        "3. Ни в коем случае не заявляйте, что поиск в интернете недоступен."
+        f"User Query: {state['original_query']}\n\n"
+        f"Target Response Language: {target_language}\n\n"
+        f"Verified Internet Sources (top {len(sources)}):\n\n{''.join(sources)}\n\n"
+        "Response Requirements:\n"
+        f"1. CRITICAL: The entire answer MUST be in {target_language}. Do NOT default to any other language.\n"
+        "2. Synthesize a comprehensive, well-structured answer relying directly on the facts from the sources.\n"
+        "3. Provide direct Markdown links [Source Title](URL) in the body and list the cited sources at the end.\n"
+        "4. If the sources do not provide all required facts, state objectively what was found in the target language."
     )
 
     answer = await llm_generate(state["api_key"], system_prompt, user_prompt)

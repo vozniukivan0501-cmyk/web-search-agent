@@ -3,92 +3,173 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>AI Web Search Agent</title>
-    <link rel="stylesheet" href="/static/styles.css">
+    <title>Search Index — Web Research Agent</title>
+    <script>
+        (function () {
+            const saved = localStorage.getItem('search_agent_theme');
+            if (saved === 'dark') {
+                document.documentElement.setAttribute('data-theme', 'dark');
+            }
+        })();
+    </script>
     <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/github-dark.min.css">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Source+Serif+4:opsz,wght@8..60,500;8..60,600&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/static/styles.css">
     <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
 </head>
 <body>
-    <div class="app-container">
-        <header class="header">
-            <div class="logo">
-                <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                    <circle cx="11" cy="11" r="8"/>
-                    <path d="m21 21-4.35-4.35"/>
-                </svg>
-                <h1>AI Search Agent</h1>
+    <div class="page-shell">
+        <header class="masthead">
+            <div class="masthead-left">
+                <a href="/" class="brand" aria-label="Search Index Home">
+                    <span class="brand-mark" aria-hidden="true"></span>
+                    <span class="brand-name">Search Index</span>
+                </a>
+                <span class="masthead-divider" aria-hidden="true">/</span>
+                <span id="modelBadge" class="meta-tag">web research</span>
             </div>
-            <div class="api-key-section">
-                <div class="api-key-input-wrapper">
-                    <input type="password" id="apiKeyInput" placeholder="Enter Google AI API Key (optional)" autocomplete="off">
-                </div>
-                <button id="toggleApiKey" class="btn-icon" title="Show/Hide API Key">
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                        <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/>
-                        <circle cx="12" cy="12" r="3"/>
-                    </svg>
+
+            <div class="masthead-right">
+                <button id="apiKeyDrawerToggle" class="btn-utility" type="button" aria-expanded="false" aria-controls="apiKeyDrawer">
+                    <span id="apiKeyIndicator" class="key-indicator"></span>
+                    <span id="apiKeyStatusLabel">API Key</span>
+                </button>
+                <button id="themeToggle" class="btn-utility" type="button" title="Switch color theme" aria-label="Switch color theme">
+                    <span id="themeToggleLabel">Dark</span>
                 </button>
             </div>
         </header>
 
-        <main class="main-content">
-            <div class="search-container">
-                <div class="search-box">
-                    <textarea id="queryInput" placeholder="Ask anything... The AI agent will search the web, analyze results, and provide a comprehensive answer." rows="3"></textarea>
-                    <button id="searchBtn" class="btn-primary">
-                        <span class="btn-text">Search</span>
-                        <span class="btn-loading" hidden>
-                            <svg class="spinner" width="20" height="20" viewBox="0 0 24 24">
-                                <circle cx="12" cy="12" r="10" stroke="currentColor" stroke-width="3" fill="none" stroke-dasharray="31.4" stroke-linecap="round"/>
-                            </svg>
-                        </span>
+        <section id="apiKeyDrawer" class="key-drawer" hidden>
+            <div class="key-drawer-inner">
+                <div class="key-drawer-header">
+                    <label for="apiKeyInput" class="key-drawer-label">Google AI API Key</label>
+                    <span id="apiKeyHint" class="key-drawer-hint">Stored locally in your browser.</span>
+                </div>
+                <div class="key-input-row">
+                    <input
+                        type="password"
+                        id="apiKeyInput"
+                        class="key-input"
+                        placeholder="AIza..."
+                        autocomplete="off"
+                        spellcheck="false"
+                    >
+                    <button id="toggleApiKey" class="btn-secondary" type="button">Show</button>
+                    <button id="clearApiKey" class="btn-secondary" type="button" hidden>Clear</button>
+                </div>
+            </div>
+        </section>
+
+        <main class="workspace">
+            <section class="intro-block" id="introBlock">
+                <h1 class="intro-title">Clear answers to complex questions, without opening twenty tabs.</h1>
+                <p class="intro-subtitle">
+                    Built to save you research time: ask what you need to know, and the assistant searches the live web, reads the relevant pages, and returns a concise summary with sources you can check.
+                </p>
+            </section>
+
+            <section class="composer-section" aria-label="Search query">
+                <div class="composer">
+                    <textarea
+                        id="queryInput"
+                        class="composer-input"
+                        placeholder="Enter a research question, technical comparison, or current topic..."
+                        rows="3"
+                        aria-label="Search query"
+                    ></textarea>
+                    <div class="composer-bar">
+                        <div class="composer-meta">
+                            <span class="shortcut-hint"><kbd>Ctrl</kbd> + <kbd>Enter</kbd> to run</span>
+                            <button id="clearQueryBtn" class="btn-link" type="button" hidden>Clear</button>
+                        </div>
+                        <button id="searchBtn" class="btn-submit" type="button">
+                            <span class="btn-text">Run Search</span>
+                            <span class="btn-loading" hidden>
+                                <span class="loading-bar" aria-hidden="true"></span>
+                                <span>Researching</span>
+                            </span>
+                        </button>
+                    </div>
+                </div>
+
+                <div class="examples-list" id="examplesList" aria-label="Example queries">
+                    <div class="examples-label">Examples</div>
+                    <button type="button" class="example-row" data-query="What changed in recent EU AI regulations and how do they affect small businesses?">
+                        <span class="example-index">01</span>
+                        <span class="example-text">Recent EU AI regulations and how they affect small businesses</span>
+                        <span class="example-arrow" aria-hidden="true">&rarr;</span>
+                    </button>
+                    <button type="button" class="example-row" data-query="Compare train and flight options between Warsaw and Berlin by travel time and typical price">
+                        <span class="example-index">02</span>
+                        <span class="example-text">Train vs flight between Warsaw and Berlin by travel time and price</span>
+                        <span class="example-arrow" aria-hidden="true">&rarr;</span>
+                    </button>
+                    <button type="button" class="example-row" data-query="How do solid-state batteries compare to lithium-ion batteries in electric cars today?">
+                        <span class="example-index">03</span>
+                        <span class="example-text">Solid-state vs lithium-ion batteries in electric cars today</span>
+                        <span class="example-arrow" aria-hidden="true">&rarr;</span>
                     </button>
                 </div>
-            </div>
+            </section>
 
-            <div id="statusSection" class="status-section" hidden>
+            <section id="errorSection" class="error-banner" role="alert" hidden>
+                <div class="error-banner-body">
+                    <span class="error-label">Error</span>
+                    <p id="errorMessage" class="error-text"></p>
+                </div>
+                <button id="dismissErrorBtn" class="btn-link" type="button" aria-label="Dismiss error">Dismiss</button>
+            </section>
+
+            <section id="statusSection" class="trace-panel" hidden>
+                <div class="trace-header">
+                    <button id="traceToggle" class="trace-toggle" type="button" aria-expanded="true">
+                        <span class="trace-title">Execution Trace</span>
+                        <span id="traceSummary" class="trace-meta">running</span>
+                    </button>
+                    <span id="elapsedTimer" class="trace-timer">0.0s</span>
+                </div>
                 <div class="status-timeline" id="statusTimeline"></div>
-            </div>
+            </section>
 
-            <div id="resultSection" class="result-section" hidden>
-                <div class="result-card">
-                    <h2>Answer</h2>
+            <section id="resultSection" class="results-stack" hidden>
+                <article class="document-card">
+                    <div class="document-header">
+                        <div class="document-title-group">
+                            <h2 class="section-heading">Answer</h2>
+                            <span id="resultMeta" class="meta-tag" hidden></span>
+                        </div>
+                        <button id="copyAnswerBtn" class="btn-secondary" type="button">Copy Markdown</button>
+                    </div>
                     <div id="answerContent" class="answer-content"></div>
-                </div>
-                <div class="result-card" id="sourcesCard" hidden>
-                    <h2>Sources</h2>
-                    <div id="sourcesList" class="sources-list"></div>
-                </div>
-                <div class="result-card" id="reasoningCard" hidden>
-                    <h2>
-                        <button class="collapse-btn" id="reasoningToggle">
-                            Reasoning Steps
-                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                                <polyline points="6 9 12 15 18 9"/>
-                            </svg>
-                        </button>
-                    </h2>
-                    <div id="reasoningContent" class="reasoning-content"></div>
-                </div>
-            </div>
+                </article>
 
-            <div id="errorSection" class="error-section" hidden>
-                <div class="error-card">
-                    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                        <circle cx="12" cy="12" r="10"/>
-                        <line x1="15" y1="9" x2="9" y2="15"/>
-                        <line x1="9" y1="9" x2="15" y2="15"/>
-                    </svg>
-                    <p id="errorMessage"></p>
-                </div>
-            </div>
+                <section class="sources-block" id="sourcesCard" hidden>
+                    <div class="block-header">
+                        <h2 class="section-heading">Sources</h2>
+                        <span id="sourcesCount" class="meta-tag">00</span>
+                    </div>
+                    <div id="sourcesList" class="sources-list"></div>
+                </section>
+
+                <section class="reasoning-block" id="reasoningCard" hidden>
+                    <button class="accordion-trigger collapsed" id="reasoningToggle" type="button" aria-expanded="false">
+                        <span class="accordion-left">
+                            <span class="section-heading">Reasoning Log</span>
+                            <span id="reasoningCount" class="meta-tag"></span>
+                        </span>
+                        <span class="accordion-state" id="reasoningToggleLabel">Show</span>
+                    </button>
+                    <div id="reasoningContent" class="reasoning-content collapsed"></div>
+                </section>
+            </section>
         </main>
 
-        <footer class="footer">
-            <p>Powered by Google Gemini + LlamaIndex + LangGraph + Cross-Encoder</p>
+        <footer class="site-footer">
+            <span>Search Index</span>
+            <span class="footer-meta">LangGraph &middot; DuckDuckGo &middot; Gemini</span>
         </footer>
     </div>
 
