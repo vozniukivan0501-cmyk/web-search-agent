@@ -94,7 +94,9 @@ def detect_query_language(query: str) -> str:
     arabic = len(re.findall(r"[\u0600-\u06FF]", query))
 
     if cyrillic > 0 and cyrillic >= latin:
-        return "Russian"
+        # Strictly map all Cyrillic queries (including Ukrainian and Russian) to Ukrainian.
+        # The assistant must never respond in Russian.
+        return "Ukrainian"
     if cjk > 0 and cjk >= latin:
         return "Chinese"
     if japanese > 0:
@@ -125,6 +127,7 @@ async def plan_node(state: AgentState) -> dict:
     system_prompt = (
         "You are a search planning agent. Break down the user question into 1-3 targeted web search queries.\n"
         f"Generate search queries in the appropriate language matching the user question (target: {target_lang}).\n"
+        "NEVER generate search queries or reasoning in Russian; if the user question is in Ukrainian or Russian (any Cyrillic), use Ukrainian.\n"
         "Return ONLY valid JSON without markdown wrapping.\n"
         'Format: {"sub_queries": ["query1", "query2"], "reasoning": "brief explanation"}'
     )
@@ -295,17 +298,18 @@ async def synthesize_node(state: AgentState) -> dict:
         "You are an intelligent web research assistant that synthesizes accurate, factual answers "
         "STRICTLY based on the provided internet sources.\n"
         "MANDATORY LANGUAGE DIRECTIVE:\n"
-        "1. You MUST write your ENTIRE response in the EXACT same language as the user's query.\n"
-        "   - If the user's query is in Russian, respond entirely in Russian.\n"
+        "1. NEVER respond in Russian under any circumstances.\n"
+        "   - If the user's query is in Ukrainian, Russian, or any Cyrillic script, you MUST write your ENTIRE response in Ukrainian.\n"
+        "   - Even if some or all retrieved web sources are in Russian, translate and synthesize the answer strictly in Ukrainian.\n"
         "   - If the user's query is in English, respond entirely in English.\n"
-        "   - If the user's query is in any other language, respond in that language.\n"
+        "   - If the user's query is in any other non-Russian language, respond in that language.\n"
         "2. FALLBACK TO ENGLISH:\n"
         "   - If the language of the user query cannot be identified with certainty, or is ambiguous or mixed, "
-        "you MUST ALWAYS respond in English.\n"
+        "you MUST ALWAYS respond in English (or Ukrainian if it contains Cyrillic).\n"
         "3. GROUNDING & CITATION RULES:\n"
         "   - Rely strictly on facts and details from the provided sources.\n"
         "   - Always include Markdown links [Source Title](URL) for the sources cited.\n"
-        "   - Include a 'Sources' (or language equivalent) section at the end with direct links.\n"
+        "   - Include a 'Sources' (or 'Джерела' in Ukrainian) section at the end with direct links.\n"
         "   - Never state that web search is unavailable."
     )
     user_prompt = (
@@ -313,7 +317,7 @@ async def synthesize_node(state: AgentState) -> dict:
         f"Target Response Language: {target_language}\n\n"
         f"Verified Internet Sources (top {len(sources)}):\n\n{''.join(sources)}\n\n"
         "Response Requirements:\n"
-        f"1. CRITICAL: The entire answer MUST be in {target_language}. Do NOT default to any other language.\n"
+        f"1. CRITICAL: The entire answer MUST be in {target_language}. NEVER respond in Russian; if Cyrillic/Russian/Ukrainian is involved, respond strictly in Ukrainian.\n"
         "2. Synthesize a comprehensive, well-structured answer relying directly on the facts from the sources.\n"
         "3. Provide direct Markdown links [Source Title](URL) in the body and list the cited sources at the end.\n"
         "4. If the sources do not provide all required facts, state objectively what was found in the target language."

@@ -11,7 +11,7 @@ logger = logging.getLogger(__name__)
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
     "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
-    "Accept-Language": "ru-RU,ru;q=0.9,en-US;q=0.8,en;q=0.7",
+    "Accept-Language": "uk-UA,uk;q=0.9,en-US;q=0.8,en;q=0.7",
 }
 
 
@@ -182,7 +182,7 @@ async def _search_wikipedia(client: httpx.AsyncClient, query: str, max_results: 
     results = []
     # Determine language
     has_cyrillic = bool(re.search(r"[\u0400-\u04FF]", query))
-    domains = ["ru.wikipedia.org", "en.wikipedia.org"] if has_cyrillic else ["en.wikipedia.org"]
+    domains = ["uk.wikipedia.org", "en.wikipedia.org"] if has_cyrillic else ["en.wikipedia.org"]
     
     for domain in domains:
         try:
@@ -259,7 +259,7 @@ async def fetch_page_content(url: str, max_chars: int = 5000) -> str:
     headers = {
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
         "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-        "Accept-Language": "ru-RU,ru;q=0.9,en-US;q=0.8,en;q=0.7",
+        "Accept-Language": "uk-UA,uk;q=0.9,en-US;q=0.8,en;q=0.7",
     }
     try:
         async with httpx.AsyncClient(timeout=10.0, follow_redirects=True) as client:
