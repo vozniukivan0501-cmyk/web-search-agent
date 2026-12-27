@@ -4,8 +4,9 @@ import logging
 import re
 from typing import TypedDict, Annotated, Literal, Any, List
 
+import httpx
 from langgraph.graph import StateGraph, START, END
-from llama_index.llms.gemini import Gemini
+from llama_index.llms.google_genai import GoogleGenAI
 from llama_index.core.llms import ChatMessage, MessageRole
 from pydantic import BaseModel, Field, ValidationError
 
@@ -48,15 +49,17 @@ class AgentState(TypedDict):
     status: Annotated[str, replace_value]
 
 
-def get_llm(api_key: str) -> Gemini:
-    return Gemini(
+def get_llm(api_key: str) -> GoogleGenAI:
+    model_name = settings.model_name.removeprefix("models/")
+    return GoogleGenAI(
         api_key=api_key,
-        model=settings.model_name,
+        model=model_name,
     )
 
 
 async def llm_generate(api_key: str, system_prompt: str, user_prompt: str, max_retries: int = 4) -> str:
-    llm = get_llm(api_key)
+    # GoogleGenAI.__init__ performs a synchronous model metadata lookup, so run it off the event loop
+    llm = await asyncio.to_thread(get_llm, api_key)
     messages = [
         ChatMessage(role=MessageRole.SYSTEM, content=system_prompt),
         ChatMessage(role=MessageRole.USER, content=user_prompt),
@@ -249,8 +252,9 @@ async def fetch_node(state: AgentState) -> dict:
         }
     
     logger.info("Fetching raw content for %d URLs", len(targets))
-    tasks = [fetch_page_content(item["url"]) for item in targets]
-    pages = await asyncio.gather(*tasks)
+    async with httpx.AsyncClient(timeout=10.0, follow_redirects=True) as client:
+        tasks = [fetch_page_content(item["url"], client=client) for item in targets]
+        pages = await asyncio.gather(*tasks)
     
     page_contents = []
     for item, content in zip(targets, pages):
@@ -350,15 +354,14 @@ async def evaluate_node(state: AgentState) -> dict:
     step = state.get("step_count", 1)
     logger.info("Evaluating answer quality (step %d/%d)", step, settings.max_reasoning_steps)
     
-    # Avoid extra loops if there are no sources or we already reached the step cap
-    if not state.get("page_contents") or step >= 2:
+    # Stop early if there are no sources to refine from, or once max_reasoning_steps is reached
+    if not state.get("page_contents"):
         return {
             "is_complete": True,
-            "reasoning_steps": [f"[Evaluate] Step {step} complete. Finalizing answer."],
+            "reasoning_steps": [f"[Evaluate] Step {step} complete (no page contents to refine). Finalizing answer."],
             "status": "Answer complete."
         }
-    
-    # Cap loop iterations
+
     if step >= settings.max_reasoning_steps:
         return {
             "is_complete": True,

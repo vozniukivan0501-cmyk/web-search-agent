@@ -67,14 +67,6 @@ async def run_agent_stream(query: str, api_key: str) -> AsyncGenerator[str, None
             if status and status != last_status:
                 last_status = status
                 yield json.dumps({"type": "status", "node": node_name, "message": status})
-            
-            # If this is the final state with an answer
-            if "answer" in state_update and state_update.get("is_complete", False):
-                yield json.dumps({
-                    "type": "result",
-                    "answer": state_update["answer"],
-                    "reasoning_steps": state_update.get("reasoning_steps", []),
-                })
     
     # Send final result after stream completes
     final_result = {

@@ -410,10 +410,15 @@ function displayResult(result) {
     statusSection.classList.add('is-collapsed');
     traceToggle.setAttribute('aria-expanded', 'false');
 
-    // Answer
+    // Answer (sanitize parsed Markdown HTML against XSS)
     currentAnswerMarkdown = result.answer || 'No answer generated.';
     resultSection.hidden = false;
-    answerContent.innerHTML = marked.parse(currentAnswerMarkdown);
+    const rawHtml = marked.parse(currentAnswerMarkdown);
+    if (typeof DOMPurify !== 'undefined') {
+        answerContent.innerHTML = DOMPurify.sanitize(rawHtml);
+    } else {
+        answerContent.innerHTML = escapeHtml(currentAnswerMarkdown);
+    }
 
     // Ensure external links open safely in new tab
     answerContent.querySelectorAll('a').forEach((link) => {

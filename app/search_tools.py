@@ -4,7 +4,7 @@ import base64
 import logging
 import re
 import urllib.parse
-from typing import Dict, List
+from typing import Dict, List, Optional
 
 import httpx
 from bs4 import BeautifulSoup
@@ -408,19 +408,28 @@ def _fetch_with_primp_sync(url: str) -> str:
     return resp.text
 
 
-async def fetch_page_content(url: str, max_chars: int = 5000) -> str:
+async def fetch_page_content(
+    url: str,
+    max_chars: int = 5000,
+    client: Optional[httpx.AsyncClient] = None,
+) -> str:
     """Fetch and extract main text content from a URL, falling back to primp on WAF/403/429."""
+    async def _do_fetch(http_client: httpx.AsyncClient) -> str:
+        response = await http_client.get(url, headers=HEADERS)
+        if response.status_code in (403, 406, 429):
+            raise httpx.HTTPStatusError(
+                f"Blocked with HTTP {response.status_code}",
+                request=response.request,
+                response=response,
+            )
+        response.raise_for_status()
+        return _extract_readable_text(response.text, max_chars=max_chars)
+
     try:
-        async with httpx.AsyncClient(timeout=10.0, follow_redirects=True) as client:
-            response = await client.get(url, headers=HEADERS)
-            if response.status_code in (403, 406, 429):
-                raise httpx.HTTPStatusError(
-                    f"Blocked with HTTP {response.status_code}",
-                    request=response.request,
-                    response=response,
-                )
-            response.raise_for_status()
-            return _extract_readable_text(response.text, max_chars=max_chars)
+        if client is not None:
+            return await _do_fetch(client)
+        async with httpx.AsyncClient(timeout=10.0, follow_redirects=True) as local_client:
+            return await _do_fetch(local_client)
     except httpx.HTTPStatusError as status_err:
         code = status_err.response.status_code
         if code in (403, 406, 429):
