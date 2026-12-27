@@ -159,33 +159,35 @@ async def plan_node(state: AgentState) -> dict:
 
 
 async def search_node(state: AgentState) -> dict:
-    queries = list(state.get("sub_queries", []))
-    # Always ensure original query is searched as well
-    if state["original_query"] not in queries:
-        queries.append(state["original_query"])
-    
-    logger.info("Running web search for %d queries", len(queries))
-    tasks = [search_duckduckgo(q, max_results=settings.max_search_results) for q in queries]
-    results_lists = await asyncio.gather(*tasks)
-    
-    seen = set()
+    # Always search original query first alongside LLM-planned sub-queries
+    raw_queries = [state["original_query"]] + list(state.get("sub_queries", []))
+    queries = []
+    for q in raw_queries:
+        cleaned = (q or "").strip()
+        if cleaned and cleaned not in queries:
+            queries.append(cleaned)
+
+    # Deduplicate against already collected results from prior iterations
+    existing_urls = {
+        item.get("url") for item in state.get("search_results", []) if item.get("url")
+    }
+    seen = set(existing_urls)
     deduped = []
-    for items in results_lists:
+
+    logger.info("Running sequential web search for %d queries", len(queries))
+    for i, q in enumerate(queries):
+        if i > 0:
+            await asyncio.sleep(0.6)
+        items = await search_duckduckgo(q, max_results=settings.max_search_results)
         for item in items:
             url = item.get("url")
             if url and url not in seen:
                 seen.add(url)
                 deduped.append(item)
-    
-    # If fewer than 3 results, do a direct search with original query
-    if len(deduped) < 3:
-        logger.info("Fewer than 3 results (%d); searching with original query: %s", len(deduped), state["original_query"])
-        direct_results = await search_duckduckgo(state["original_query"], max_results=settings.max_search_results)
-        for item in direct_results:
-            url = item.get("url")
-            if url and url not in seen:
-                seen.add(url)
-                deduped.append(item)
+        has_non_wiki = any("wikipedia.org" not in (it.get("url") or "") for it in deduped)
+        if len(deduped) >= settings.max_search_results and has_non_wiki:
+            logger.info("Collected %d unique results; stopping remaining sub-queries", len(deduped))
+            break
 
     status_msg = f"Found {len(deduped)} search results, reranking..." if deduped else "No search results found."
     return {
@@ -286,8 +288,22 @@ async def synthesize_node(state: AgentState) -> dict:
 
     target_language = detect_query_language(state["original_query"])
 
+    # Select the top_k most recently fetched unique pages so step-2 refinements are not ignored
+    recent_pages = []
+    seen_page_urls = set()
+    for page in reversed(pages):
+        p_url = page.get("url", "")
+        if p_url and p_url in seen_page_urls:
+            continue
+        if p_url:
+            seen_page_urls.add(p_url)
+        recent_pages.append(page)
+        if len(recent_pages) >= settings.top_k_reranked:
+            break
+    recent_pages.reverse()
+
     sources = []
-    for idx, page in enumerate(pages[:3], start=1):
+    for idx, page in enumerate(recent_pages, start=1):
         sources.append(
             f"=== Source {idx}: {page['title']} ===\n"
             f"URL: {page['url']}\n"
@@ -334,7 +350,7 @@ async def evaluate_node(state: AgentState) -> dict:
     step = state.get("step_count", 1)
     logger.info("Evaluating answer quality (step %d/%d)", step, settings.max_reasoning_steps)
     
-    # Если нет источников или мы уже обработали вкладки, не зацикливаемся
+    # Avoid extra loops if there are no sources or we already reached the step cap
     if not state.get("page_contents") or step >= 2:
         return {
             "is_complete": True,
