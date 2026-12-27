@@ -31,10 +31,10 @@ The agent runs as a 6-node state machine compiled with **LangGraph**:
 [Synthesize] -> Grounded Markdown answer with inline citations (latest 3 unique pages)
    |
    v
-[Evaluate] ---> Checks completeness; stops at step >= MAX_REASONING_STEPS or missing sources
+[Evaluate] ---> Checks completeness; loops at most 2 steps by default (MAX_REASONING_STEPS=2)
    |
-   +-- Incomplete & step < max_reasoning_steps --> Loops back to [Plan]
-   +-- Complete or max steps reached ------------> [END]
+   +-- Incomplete & step < 2 (MAX_REASONING_STEPS) --> Loops back to [Plan]
+   +-- Complete or max steps reached (2) ----------> [END]
 ```
 
 ### Why Lightweight Lexical Reranking?
@@ -118,7 +118,7 @@ docker run -d \
 | `MODEL_NAME` | `models/gemini-3.6-flash` | Gemini model identifier |
 | `MAX_SEARCH_RESULTS` | `10` | Max unique search results collected per step |
 | `TOP_K_RERANKED` | `3` | Top reranked pages fetched and passed to Gemini |
-| `MAX_REASONING_STEPS` | `2` | Maximum planning/evaluation loop iterations |
+| `MAX_REASONING_STEPS` | `2` | Maximum planning/evaluation iterations (capped at 2 steps to stay within free-tier Gemini rate limits and keep latency low) |
 | `HOST` | `0.0.0.0` | Bind host address |
 | `PORT` | `8000` | Server port (overridden by cloud `$PORT` env var) |
 
